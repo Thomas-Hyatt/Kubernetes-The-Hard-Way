@@ -1,4 +1,3 @@
-
 - name: Destroy Droplets
   hosts: localhost
   connection: local
@@ -7,25 +6,39 @@
     - ../core/configs.yaml
     - ../core/credentials.yaml
   tasks:
-    - name: Find Jumpbox
+    - name: Find Droplets
       digitalocean.cloud.droplets_info:
-        name: "{{ jumpbox_name }}"
+        name: "{{ item }}"
         token: "{{ do_token }}"
-      register: jumpbox_droplets
-    - name: Ensure Only One Jumpbox or Less Exists
+      register: created_droplets
+      loop:
+        - "{{ jumpbox_name }}"
+        - "{{ server_name }}"
+        - "{{ node_0_name }}"
+        - "{{ node_1_name }}"
+    - name: Ensure No Duplicate Droplet Names Exist
       ansible.builtin.assert:
         that:
-          - jumpbox_droplets.droplets | length <= 1
-        fail_msg: "Multiple Droplets named {{ jumpbox_name }} found. Aborting."
-    - name: Destroy Jumpbox
+          - item.droplets | length <= 1
+        fail_msg: "Multiple Droplets named {{ item.item }} found. Aborting."
+      loop: "{{ created_droplets.results }}"
+      loop_control:
+        label: "{{ item.item }}"
+    - name: Destroy Droplets
       digitalocean.cloud.droplet:
         state: absent
-        name: "{{ jumpbox_name }}"
+        name: "{{ item.item }}"
         unique_name: true
         region: "{{ region }}"
         token: "{{ do_token }}"
-      when: jumpbox_droplets.droplets | length == 1
-    - name: Report Jumpbox Not found
+      when: item.droplets | length == 1
+      loop: "{{ created_droplets.results }}"
+      loop_control:
+        label: "{{ item.item }}"
+    - name: Report Droplets Not found
       ansible.builtin.debug:
-        msg: "No Droplet named {{ jumpbox_name }} exists."
-      when: jumpbox_droplets.droplets | length == 0
+        msg: "No Droplet named {{ item.item }} exists."
+      when: item.droplets | length == 0
+      loop: "{{ created_droplets.results }}"
+      loop_control:
+        label: "{{ item.item }}"
