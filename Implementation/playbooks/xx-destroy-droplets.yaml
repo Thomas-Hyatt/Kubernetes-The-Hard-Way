@@ -1,0 +1,31 @@
+
+- name: Destroy Droplets
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars_files:
+    - ../core/configs.yaml
+    - ../core/credentials.yaml
+  tasks:
+    - name: Find Jumpbox
+      digitalocean.cloud.droplets_info:
+        name: "{{ jumpbox_name }}"
+        token: "{{ do_token }}"
+      register: jumpbox_droplets
+    - name: Ensure Only One Jumpbox or Less Exists
+      ansible.builtin.assert:
+        that:
+          - jumpbox_droplets.droplets | length <= 1
+        fail_msg: "Multiple Droplets named {{ jumpbox_name }} found. Aborting."
+    - name: Destroy Jumpbox
+      digitalocean.cloud.droplet:
+        state: absent
+        name: "{{ jumpbox_name }}"
+        unique_name: true
+        region: "{{ region }}"
+        token: "{{ do_token }}"
+      when: jumpbox_droplets.droplets | length == 1
+    - name: Report Jumpbox Not found
+      ansible.builtin.debug:
+        msg: "No Droplet named {{ jumpbox_name }} exists."
+      when: jumpbox_droplets.droplets | length == 0

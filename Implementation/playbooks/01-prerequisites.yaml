@@ -6,32 +6,52 @@
     - ../core/configs.yaml
     - ../core/credentials.yaml
   tasks:
-    - name: Create Jumpbox
+    - name: Create Droplets
       digitalocean.cloud.droplet:
         token: "{{ do_token }}"
         state: present
-        name: "{{ jumpbox_name }}"
+        name: "{{ item.name }}"
         region: "{{ region }}"
-        size: "{{ jumpbox_size }}"
+        size: "{{ item.size }}"
         image: "{{ image }}"
         ssh_keys:
           - "{{ ssh_key_id }}"
         unique_name: true
-      register: jumpbox_result
-    - name: Add Jumpbox to Inventory
+      loop:
+        - name: "{{ jumpbox_name }}"
+          size: "{{ jumpbox_size }}"
+        - name: "{{ server_name }}"
+          size: "{{ server_size }}"
+        - name: "{{ node_0_name }}"
+          size: "{{ node_0_size }}"
+        - name: "{{ node_1_name }}"
+          size: "{{ node_1_size }}"
+      register: droplets_result
+    - name: Assign Droplets to Project
+      digitalocean.cloud.project_resources:
+        token: "{{ do_token }}"
+        state: present
+        project_id: "{{ project_id }}"
+        resources: >-
+          {{
+            droplets_result.results
+            | map(attribute='droplet.id')
+            | map('string')
+            | map('regex_replace', '^', 'do:droplet:')
+            | list
+          }}
+    - name: Add Droplets to Inventory
       ansible.builtin.add_host:
-        name: "{{ jumpbox_name }}"
+        name: "{{ item.droplet.name }}"
         groups: created_droplets
         ansible_host: >-
           {{
-            jumpbox_result.droplet.networks.v4
+            item.droplet.networks.v4
             | selectattr('type', 'equalto', 'public')
             | map(attribute='ip_address')
             | first
           }}
-        ansible_user: root
-        ansible_ssh_private_key_file: "{{ ssh_private_key_file }}"
-
+      loop: "{{ droplets_result.results }}"
 - name: Verify Droplets Operating Systems
   hosts: created_droplets
   gather_facts: false
