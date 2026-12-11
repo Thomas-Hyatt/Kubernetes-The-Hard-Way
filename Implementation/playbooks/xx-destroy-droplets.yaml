@@ -21,6 +21,7 @@
         that:
           - item.droplets | length <= 1
         fail_msg: "Multiple Droplets named {{ item.item }} found. Aborting."
+        quiet: true
       loop: "{{ created_droplets.results }}"
       loop_control:
         label: "{{ item.item }}"
