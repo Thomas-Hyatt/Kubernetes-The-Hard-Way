@@ -1,12 +1,68 @@
 - name: Setup Jumpbox
-  hosts: created_droplets
+  hosts: kthw-jumpbox
   gather_facts: false
   tasks:
-    - name: Wait for SSH
-      ansible.builtin.wait_for:
-        host: "{{ ansible_host }}"
-        port: 22
-        state: started
-        delay: 5
-        timeout: 300
-      delegate_to: localhost
+    - name: Connect to jumpbox
+      ansible.builtin.ping:
+    - name: Install Command Line Utilities
+      ansible.builtin.raw: |
+        set -e
+        apt-get update
+        apt-get -y install wget curl vim openssl git
+    - name: Sync GitHub Repository
+      ansible.builtin.git:
+        repo: https://github.com/kelseyhightower/kubernetes-the-hard-way.git
+        dest: /root/kubernetes-the-hard-way
+        depth: 1
+    - name: Download Binaries
+      ansible.builtin.shell:
+        chdir: /root/kubernetes-the-hard-way
+        creates: /root/kubernetes-the-hard-way/downloads/worker/runc
+        cmd: |
+          wget -q --show-progress \
+            --https-only \
+            --timestamping \
+            -P downloads \
+            -i downloads-$(dpkg --print-architecture).txt
+    - name: Organize Binaries
+      ansible.builtin.shell:
+        chdir: /root/kubernetes-the-hard-way
+        executable: /bin/bash
+        creates: /root/kubernetes-the-hard-way/downloads/worker/runc
+        cmd: |
+          set -e
+          ARCH=$(dpkg --print-architecture)
+          mkdir -p downloads/{client,cni-plugins,controller,worker}
+          tar -xvf downloads/crictl-v1.32.0-linux-${ARCH}.tar.gz \
+            -C downloads/worker/
+          tar -xvf downloads/containerd-2.1.0-beta.0-linux-${ARCH}.tar.gz \
+            --strip-components 1 \
+            -C downloads/worker/
+          tar -xvf downloads/cni-plugins-linux-${ARCH}-v1.6.2.tgz \
+            -C downloads/cni-plugins/
+          tar -xvf downloads/etcd-v3.6.0-rc.3-linux-${ARCH}.tar.gz \
+            -C downloads/ \
+            --strip-components 1 \
+            etcd-v3.6.0-rc.3-linux-${ARCH}/etcdctl \
+            etcd-v3.6.0-rc.3-linux-${ARCH}/etcd
+          mv downloads/{etcdctl,kubectl} downloads/client/
+          mv downloads/{etcd,kube-apiserver,kube-controller-manager,kube-scheduler} \
+            downloads/controller/
+          mv downloads/{kubelet,kube-proxy} downloads/worker/
+          mv downloads/runc.${ARCH} downloads/worker/runc
+    - name: Clean Up Downloads
+      ansible.builtin.shell:
+        chdir: /root/kubernetes-the-hard-way
+        executable: /bin/bash
+        cmd: rm -rf downloads/*gz
+    - name: Make Binaries Executable
+      ansible.builtin.shell:
+        chdir: /root/kubernetes-the-hard-way
+        executable: /bin/bash
+        cmd: chmod +x downloads/{client,cni-plugins,controller,worker}/*
+    - name: Install kubectl
+      ansible.builtin.shell:
+        chdir: /root/kubernetes-the-hard-way
+        creates: /usr/local/bin/kubectl
+        executable: /bin/bash
+        cmd: cp downloads/client/kubectl /usr/local/bin/
