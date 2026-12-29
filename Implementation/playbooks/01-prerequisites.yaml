@@ -40,22 +40,40 @@
             | map('regex_replace', '^', 'do:droplet:')
             | list
           }}
-    - name: Add Droplets to Inventory
-      ansible.builtin.add_host:
-        name: "{{ item.droplet.name }}"
-        groups: created_droplets
-        ansible_host: >-
-          {{
-            item.droplet.networks.v4
-            | selectattr('type', 'equalto', 'public')
-            | map(attribute='ip_address')
-            | first
-          }}
-        ansible_user: root
-        ansible_ssh_private_key_file: "{{ ssh_private_key_file }}"
+    - name: Update SSH Config with Droplet IPs
+      ansible.builtin.blockinfile:
+        path: "{{ lookup('env', 'HOME') }}/.ssh/config"
+        create: true
+        mode: '0600'
+        marker: "# {mark} ANSIBLE MANAGED BLOCK {{ item.droplet.name }}"
+        block: |
+          Host {{ item.droplet.name }}
+              HostName {{ item.droplet.networks.v4
+                | selectattr('type', 'equalto', 'public')
+                | map(attribute='ip_address')
+                | first }}
+              User root
+              IdentityFile {{ ssh_private_key_file }}
+              IdentitiesOnly yes
       loop: "{{ droplets_result.results }}"
       loop_control:
         label: "{{ item.droplet.name }}"
+    - name: Register All Droplets in Inventory
+      ansible.builtin.blockinfile:
+        path: "{{ core_dir }}/inventory.ini"
+        create: true
+        mode: "0644"
+        marker: "# {mark} ANSIBLE MANAGED HOSTS"
+        block: |
+          [created_droplets]
+          {% for result in droplets_result.results %}
+          {{ result.droplet.name }} ansible_host={{ result.droplet.networks.v4
+            | selectattr('type', 'equalto', 'public')
+            | map(attribute='ip_address')
+            | first }} ansible_user=root ansible_ssh_private_key_file="{{ ssh_private_key_file }}"
+          {% endfor %}
+    - name: Refresh Ansible Inventory
+      ansible.builtin.meta: refresh_inventory
 - name: Verify Droplets Operating Systems
   hosts: created_droplets
   gather_facts: false

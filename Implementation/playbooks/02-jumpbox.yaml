@@ -1,0 +1,12 @@
+- name: Setup Jumpbox
+  hosts: created_droplets
+  gather_facts: false
+  tasks:
+    - name: Wait for SSH
+      ansible.builtin.wait_for:
+        host: "{{ ansible_host }}"
+        port: 22
+        state: started
+        delay: 5
+        timeout: 300
+      delegate_to: localhost
